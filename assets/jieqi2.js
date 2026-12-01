@@ -75,34 +75,10 @@ function applySeasonTheme(termIndex) {
     readThemeColors();
 }
 
-// 颜色工具：任意 hex / rgb(a) 转 rgba
-function toRgba(color, alpha) {
-    const c = (color || '').trim();
-    if (c.startsWith('#')) {
-        let hex = c.slice(1);
-        if (hex.length === 3) hex = hex.split('').map(ch => ch + ch).join('');
-        const num = parseInt(hex, 16);
-        if (isNaN(num)) return c;
-        return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
-    }
-    const m = c.match(/rgba?\(([^)]+)\)/);
-    if (m) {
-        const p = m[1].split(',').map(s => parseFloat(s));
-        if (p.length >= 3 && !isNaN(p[0])) {
-            return `rgba(${p[0]}, ${p[1]}, ${p[2]}, ${alpha})`;
-        }
-    }
-    return c;
-}
-
-// 从 CSS 变量中读取当前主题色，供 canvas 使用
+// 从 CSS 变量中读取当前主题色，供 3D 场景使用
 let themeColors = {
     accent: '#c08a2e',
-    accentSoft: '#e9c97f',
-    accentDeep: '#95641a',
-    track: 'rgba(150, 118, 72, 0.38)',
-    trackFaint: 'rgba(150, 118, 72, 0.14)',
-    inkFaint: 'rgba(59, 48, 38, 0.42)'
+    accentSoft: '#e9c97f'
 };
 
 function readThemeColors() {
@@ -113,31 +89,8 @@ function readThemeColors() {
     };
     themeColors = {
         accent: pick('--accent', themeColors.accent),
-        accentSoft: pick('--accent-soft', themeColors.accentSoft),
-        accentDeep: pick('--accent-deep', themeColors.accentDeep),
-        track: pick('--track', themeColors.track),
-        trackFaint: pick('--track-faint', themeColors.trackFaint),
-        inkFaint: pick('--ink-faint', themeColors.inkFaint)
+        accentSoft: pick('--accent-soft', themeColors.accentSoft)
     };
-}
-
-// 黄道上某点的坐标（progress: 0~1，0 为顶部）—— 始终按正圆计算
-function pointOnOrbit(cx, cy, rx, ry, layoutType, progress) {
-    const a = (progress * 360 - 90) * (Math.PI / 180);
-    return { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) };
-}
-
-// 沿黄道绘制一段弧线
-function strokeOrbitArc(ctx, cx, cy, rx, ry, layoutType, from, to) {
-    const steps = 72;
-    const start = Math.min(from, to);
-    const end = Math.max(from, to);
-    for (let i = 0; i <= steps; i++) {
-        const p = start + (end - start) * (i / steps);
-        const pt = pointOnOrbit(cx, cy, rx, ry, layoutType, p);
-        if (i === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-    }
 }
 
 // 获取当前节气在黄道上的进度（0~1）
@@ -286,15 +239,33 @@ function setContainerSquare() {
     
     // 减去边距，防止超出屏幕
     const padding = 20; // 留 20px 边距
-    const size = Math.min(availableWidth - padding, availableHeight - padding);
+    let size = Math.min(availableWidth - padding, availableHeight - padding);
+
+    // iframe 场景（index.html → viewer.html 内嵌）：容器不能宽于 iframe 自身视口，
+    // 否则会被 iframe 的 overflow:hidden 裁切。上面的 availableWidth 取自父窗口，
+    // 与 iframe 实际宽度未必一致，这里再用 iframe 视口宽度收一次口。
+    if (isInIframe) {
+        const hostWidth = document.documentElement.clientWidth || window.innerWidth;
+        if (hostWidth > 0) size = Math.min(size, hostWidth - padding);
+    }
     const finalSize = Math.max(320, Math.min(800, size));
-    
+
     container.style.width = `${finalSize}px`;
     container.style.height = `${finalSize}px`;
-    
+
+    // 关键：jieqi2.css 给 #app-container 设了 max-width/max-height = calc(100vw/100vh - 20px)。
+    // 在 iframe 中，viewer.html 的 iframe.onload 会把 iframe 高度设为 body.scrollHeight，
+    // 初始阶段 100vh 很小，max-height 会把正方形容器压成扁矩形（如 737×300），
+    // 使 3D 相机 aspect ≠ 1、整个黄道仪被压扁 —— 这正是两种加载方式显示不同的原因。
+    // 这里在 iframe 侧解除该限制，容器尺寸完全由 JS 计算的正方形决定。
+    if (isInIframe) {
+        container.style.maxWidth = 'none';
+        container.style.maxHeight = 'none';
+    }
+
     // 尺寸变化后重新计算布局度量
     invalidateLayoutMetrics();
-    
+
     return { width: finalSize, height: finalSize };
 }
 
@@ -302,27 +273,39 @@ function setContainerSquare() {
 function notifyParentIframeSize() {
     const container = document.getElementById('app-container');
     if (!container) return;
-    
-    const size = container.offsetWidth || container.style.width || 600;
-    const height = typeof size === 'string' ? parseInt(size) : size;
-    
-    // 尝试通知父窗口
+
+    const size = container.offsetWidth || parseInt(container.style.width, 10) || 600;
+    const n = typeof size === 'string' ? parseInt(size, 10) : size;
+    // +20 对应 body 上下各 10px 的 padding（box-sizing: border-box），
+    // 让 body.scrollHeight 稳定等于正方形容器所需高度。
+    const frameH = n + 20;
+
+    // 尝试通知父窗口（viewer.html 未监听该消息，保留作兼容，不影响同源直连方案）
     try {
-        // 使用 postMessage 通知父窗口
         if (window.parent && window.parent.postMessage) {
             window.parent.postMessage({
                 type: 'iframeResize',
-                height: height,
-                width: height
+                height: frameH,
+                width: n
             }, '*');
         }
     } catch (e) {
         // 跨域限制
     }
-    
-    // 同时设置 body 的高度，让 iframe 的 onload 能正确获取高度
-    document.body.style.height = `${height}px`;
-    document.documentElement.style.height = `${height}px`;
+
+    // 关键：viewer.html 的 iframe.onload 用 iframe.contentWindow.document.body.scrollHeight
+    // 设置 iframe 高度，且只执行一次、也没有监听 postMessage。因此必须让
+    // body/documentElement 的高度稳定，使 scrollHeight 直接等于目标高度。
+    document.body.style.height = `${frameH}px`;
+    document.documentElement.style.height = `${frameH}px`;
+
+    // 同源 iframe 时再直接设置 iframe 元素高度作为双保险：
+    // 若 onload 早于校正、或父页面改过高度，仍能保证 iframe 视口是正方形所需尺寸。
+    try {
+        if (window.frameElement) window.frameElement.style.height = `${frameH}px`;
+    } catch (e) {
+        // 跨域或 frameElement 不可访问
+    }
 }
 
 // 延迟重试设置正方形（用于 iframe 延迟加载场景）
@@ -348,254 +331,11 @@ function setContainerSquareWithRetry(maxAttempts = 5, delay = 100) {
     trySet();
 }
 
-// 设置 ResizeObserver 监听容器尺寸变化
-function setupResizeObserver() {
-    const container = document.getElementById('app-container');
-    if (!container || typeof ResizeObserver !== 'function') return;
-    
-    const observer = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-            const width = entry.contentRect.width;
-            const height = entry.contentRect.height;
-            
-            // 如果当前尺寸和应该的正方形尺寸差异较大，重新设置
-            const expectedSize = Math.min(window.innerWidth, window.innerHeight);
-            const finalSize = Math.max(320, Math.min(800, expectedSize));
-            
-            if (Math.abs(width - finalSize) > 10) {
-                setContainerSquare();
-                // 触发重新渲染
-                const currentInfo = getCurrentJieqiAndHou();
-                container.innerHTML = '';
-                const canvas = document.createElement('canvas');
-                canvas.id = 'connection-canvas';
-                container.appendChild(canvas);
-                renderCentralHub(currentInfo);
-                renderNodes(currentInfo);
-            }
-        }
-    });
-    
-    observer.observe(container);
-}
-
 // 获取容器尺寸
 function getContainerSize() {
     const container = document.getElementById('app-container');
     const rect = container.getBoundingClientRect();
     return { width: rect.width, height: rect.height };
-}
-
-// 智能绘制连接线
-function drawSmartConnections(centerX, centerY, layoutType, ellipseParams, currentInfo) {
-    const canvas = document.getElementById('connection-canvas');
-    const ctx = canvas.getContext('2d');
-    const containerSize = getContainerSize();
-    
-    canvas.width = containerSize.width;
-    canvas.height = containerSize.height;
-    
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    const { radiusX, radiusY } = ellipseParams;
-    const theme = themeColors;
-    
-    // 黄道轨道：外层柔光 + 主线
-    ctx.beginPath();
-    strokeOrbitArc(ctx, centerX, centerY, radiusX, radiusY, layoutType, 0, 1);
-    ctx.strokeStyle = toRgba(theme.accentSoft, 0.22);
-    ctx.lineWidth = 9;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-    
-    ctx.beginPath();
-    strokeOrbitArc(ctx, centerX, centerY, radiusX, radiusY, layoutType, 0, 1);
-    ctx.strokeStyle = toRgba(theme.accentSoft, 0.7);
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    
-    // 已走过的黄道（进度弧，带光晕）
-    if (currentInfo) {
-        const progress = getOrbitProgress(currentInfo);
-        if (progress > 0.001) {
-            ctx.beginPath();
-            strokeOrbitArc(ctx, centerX, centerY, radiusX, radiusY, layoutType, 0, progress);
-            ctx.strokeStyle = toRgba(theme.accent, 0.2);
-            ctx.lineWidth = 9;
-            ctx.stroke();
-            
-            ctx.beginPath();
-            strokeOrbitArc(ctx, centerX, centerY, radiusX, radiusY, layoutType, 0, progress);
-            ctx.strokeStyle = toRgba(theme.accent, 0.9);
-            ctx.lineWidth = 3;
-            ctx.stroke();
-        }
-    }
-    
-    const m = getLayoutMetrics();
-    
-    // 内圈（置于节点内缘与枢纽之间，空间不足时省略）
-    const nodeInnerX = radiusX - m.nodeSize - 5;
-    const nodeInnerY = radiusY - m.nodeSize - 5;
-    const innerLimit = Math.min(nodeInnerX, nodeInnerY);
-    const innerRadius = Math.max(m.hubSize / 2 + 8, innerLimit - 12);
-    if (innerRadius < innerLimit) {
-        ctx.beginPath();
-        strokeOrbitArc(ctx, centerX, centerY, innerRadius, innerRadius, layoutType, 0, 1);
-        ctx.strokeStyle = toRgba(theme.accentSoft, 0.4);
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 5]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-    }
-    
-    // 黄道 24 等分刻度（画在轨道外侧，四立为长刻度）
-    const tickCount = 24;
-    const tickGap = 2.5;
-    const tickLen = Math.min(9, Math.max(5, (m.edge - 6) * 0.5));
-    const majorLen = Math.min(tickLen * 1.5, m.edge - tickGap - 2);
-    
-    for (let i = 0; i < tickCount; i++) {
-        const p = i / tickCount;
-        const major = i % 6 === 0;
-        const len = major ? majorLen : tickLen;
-        
-        const a = pointOnOrbit(centerX, centerY, radiusX + tickGap, radiusY + tickGap, layoutType, p);
-        const b = pointOnOrbit(centerX, centerY, radiusX + tickGap + len, radiusY + tickGap + len, layoutType, p);
-        
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.strokeStyle = toRgba(theme.accentSoft, major ? 0.95 : 0.6);
-        ctx.lineWidth = major ? 1.8 : 1.1;
-        ctx.stroke();
-    }
-    
-    // 四立方位度数标记（边缘空间充足时才绘制，避免小屏溢出）
-    const labelOffset = tickGap + majorLen + 8;
-    const labelFont = Math.max(9, Math.min(13, m.R * 0.033));
-    if (m.edge - labelOffset >= labelFont * 0.6) {
-        for (let i = 0; i < 24; i += 6) {
-            const degree = (i * 15) % 360;
-            const p = i / 24;
-            const label = pointOnOrbit(
-                centerX, centerY,
-                radiusX + labelOffset, radiusY + labelOffset,
-                layoutType, p
-            );
-            
-            ctx.font = `${labelFont}px "PingFang SC", sans-serif`;
-            ctx.fillStyle = theme.inkFaint;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(`${degree}°`, label.x, label.y);
-        }
-    }
-    
-    // 当前节气指引线（由中心指向太阳，渐变淡出）
-    if (currentInfo) {
-        const progress = getOrbitProgress(currentInfo);
-        const sun = pointOnOrbit(centerX, centerY, radiusX, radiusY, layoutType, progress);
-        const guide = ctx.createLinearGradient(centerX, centerY, sun.x, sun.y);
-        guide.addColorStop(0, toRgba(theme.accent, 0));
-        guide.addColorStop(0.6, toRgba(theme.accent, 0.28));
-        guide.addColorStop(1, toRgba(theme.accent, 0.7));
-        
-        ctx.beginPath();
-        ctx.moveTo(centerX, centerY);
-        ctx.lineTo(sun.x, sun.y);
-        ctx.strokeStyle = guide;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-    }
-    
-    // 绘制太阳位置动画
-    if (currentInfo) {
-        drawSunAnimation(ctx, centerX, centerY, layoutType, ellipseParams, currentInfo);
-    }
-}
-
-// 绘制太阳位置动画
-function drawSunAnimation(ctx, centerX, centerY, layoutType, ellipseParams, currentInfo) {
-    const { radiusX, radiusY } = ellipseParams;
-    const theme = themeColors;
-    const unit = Math.min(radiusX, radiusY);
-    const edge = getLayoutMetrics().edge;
-    
-    // 计算太阳在黄道上的位置（progress: 0~1）
-    const progress = getOrbitProgress(currentInfo);
-    const sun = pointOnOrbit(centerX, centerY, radiusX, radiusY, layoutType, progress);
-    const sunX = sun.x;
-    const sunY = sun.y;
-    
-    // 光晕外缘不得超出容器安全边
-    const glow = Math.min(unit * 0.14, Math.max(10, edge - 2));
-    
-    // 太阳光晕
-    const gradient = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, glow);
-    gradient.addColorStop(0, toRgba(theme.accentSoft, 0.42));
-    gradient.addColorStop(0.45, toRgba(theme.accent, 0.16));
-    gradient.addColorStop(1, toRgba(theme.accent, 0));
-    
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, glow, 0, Math.PI * 2);
-    ctx.fillStyle = gradient;
-    ctx.fill();
-    
-    // 太阳光芒（缓慢旋转）
-    ctx.strokeStyle = toRgba(theme.accentSoft, 0.6);
-    ctx.lineWidth = 1.4;
-    ctx.lineCap = 'round';
-    const rayOuter = Math.min(unit * 0.082, glow * 0.92);
-    const rayInner = Math.min(unit * 0.052, rayOuter * 0.68);
-    for (let i = 0; i < 12; i++) {
-        const rayAngle = (i * Math.PI / 6) + (Date.now() / 6000 % (Math.PI * 2));
-        const innerRadius = rayInner;
-        const outerRadius = i % 2 === 0 ? rayOuter : rayOuter * 0.83;
-        ctx.beginPath();
-        ctx.moveTo(
-            sunX + innerRadius * Math.cos(rayAngle),
-            sunY + innerRadius * Math.sin(rayAngle)
-        );
-        ctx.lineTo(
-            sunX + outerRadius * Math.cos(rayAngle),
-            sunY + outerRadius * Math.sin(rayAngle)
-        );
-        ctx.stroke();
-    }
-    
-    // 太阳本体
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, unit * 0.042, 0, Math.PI * 2);
-    const sunGradient = ctx.createRadialGradient(
-        sunX - unit * 0.012, sunY - unit * 0.012, 0,
-        sunX, sunY, unit * 0.042
-    );
-    sunGradient.addColorStop(0, '#FFFDF4');
-    sunGradient.addColorStop(0.5, theme.accentSoft);
-    sunGradient.addColorStop(1, theme.accent);
-    ctx.fillStyle = sunGradient;
-    ctx.fill();
-    
-    // 太阳外圈细描边
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, unit * 0.042, 0, Math.PI * 2);
-    ctx.strokeStyle = toRgba(theme.accentDeep, 0.35);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-}
-
-// 绘制椭圆
-function drawEllipse(ctx, cx, cy, rx, ry) {
-    ctx.beginPath();
-    for (let i = 0; i <= 360; i++) {
-        const angle = (i - 90) * (Math.PI / 180);
-        const x = cx + rx * Math.cos(angle);
-        const y = cy + ry * Math.sin(angle);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
 }
 
 // 布局度量缓存：统一计算枢纽 / 节点 / 黄道半径，保证互不重叠且不溢出容器
@@ -615,138 +355,18 @@ function calcNodeSize(layoutType, width, R) {
     return Math.min(base, R * 0.36);
 }
 
-// 枢纽尺寸：受节点内缘约束，避免与节点重叠
-function calcHubSize(layoutType, width, R, rMin, nodeSize) {
-    let baseSize;
-    if (layoutType === 'large') baseSize = width >= 1440 ? 380 : 360;
-    else if (layoutType === 'medium') baseSize = 340;
-    else baseSize = 260;
-    
-    const size = R * 2;
-    const maxByTrack = 2 * (rMin - nodeSize - 12);
-    return Math.max(110, Math.min(baseSize, size * 0.55, maxByTrack));
-}
-
-// 统一布局度量（外圈尽量大，节点内切收拢）
+// 布局度量：3D 模式只需节点尺寸档位（2D 黄道几何与中心枢纽已移除）
 function getLayoutMetrics() {
     if (layoutMetricsCache) return layoutMetricsCache;
-    
+
     const containerSize = getContainerSize();
     const width = containerSize.width;
-    const height = containerSize.height;
-    const centerX = width / 2;
-    const centerY = height / 2;
-    const R = Math.min(centerX, centerY);
+    const R = Math.min(width, containerSize.height) / 2;
     const layoutType = getLayoutType();
-    
     const nodeSize = calcNodeSize(layoutType, width, R);
-    
-    // 黄道外圈：始终为正圆，半径取容器短边，仅留安全边（外侧还要放刻度）
-    const edge = Math.max(16, R * 0.09);
-    const radius = Math.max(50, Math.min(centerX, centerY) - edge);
-    const radiusX = radius;
-    const radiusY = radius;
-    
-    const hubSize = calcHubSize(layoutType, width, R, radius, nodeSize);
-    
-    // 节点内切于黄道内侧（留 5px 缝隙，使轨道线可见）
-    const inset = nodeSize / 2 + 5;
-    const nodeRadius = Math.max(24, radius - inset);
-    const nodeRadiusX = nodeRadius;
-    const nodeRadiusY = nodeRadius;
-    
-    // 极小屏：节点只保留节气名，枢纽同步精简
-    const minimal = nodeSize < 78;
-    
-    layoutMetricsCache = {
-        width, height, centerX, centerY, R, layoutType, edge,
-        nodeSize, hubSize, minimal,
-        radiusX, radiusY,
-        nodeRadiusX, nodeRadiusY
-    };
+
+    layoutMetricsCache = { nodeSize: nodeSize };
     return layoutMetricsCache;
-}
-
-// 获取中央枢纽尺寸（更大）
-function getHubSize(layoutType) {
-    return getLayoutMetrics().hubSize;
-}
-
-// 渲染中央枢纽（更大更像太阳）
-function renderCentralHub(currentInfo) {
-    const container = document.getElementById('app-container');
-    const layoutType = getLayoutType();
-    const hubSize = getHubSize(layoutType);
-    
-    const currentTermData = solarTermsData[currentInfo.termIndex];
-    const houxian = ["初候", "二候", "三候"];
-    const houList = [currentTermData.hou1, currentTermData.hou2, currentTermData.hou3];
-    const currentHouText = houList[currentInfo.hou];
-    const z_dic = { 1:"一", 2:"丁", 3:"上", 4:"止", 5:"正" };
-    const currentDayChar = z_dic[currentInfo.daysInHou + 1];
-    
-    // 计算当前节气的黄道度数
-    const currentDegree = (currentInfo.termIndex * 15 + Math.round((currentInfo.hou * 5 + currentInfo.daysInHou) / 15 * 15)) % 360;
-    
-    // 获取当前日期信息
-    const now = new Date();
-    const dateStr = now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日';
-    
-    const hub = document.createElement('div');
-    hub.id = 'central-hub';
-    hub.style.width = `${hubSize}px`;
-    hub.style.height = `${hubSize}px`;
-    // 内容较少时按比例放大字号，避免小枢纽文字过疏
-    hub.style.setProperty('--s', `${hubSize < 200 ? hubSize * 1.5 : hubSize}px`);
-    
-    // 太阳球体（纯 CSS 绘制，替代 emoji）
-    const sunOrb = `
-        <div class="sun-orb">
-            <span class="orb-rays"></span>
-            <span class="orb-core"></span>
-        </div>`;
-    
-    // 按枢纽尺寸分级展示信息（极小屏时同步精简）
-    const minimal = getLayoutMetrics().minimal;
-    let contentHtml = '';
-    if (hubSize >= 260) {
-        contentHtml = `
-            ${sunOrb}
-            <div class="title">二十四节气</div>
-            <div class="hub-divider"></div>
-            <div class="current-term">${currentTermData.name}</div>
-            <div class="ecliptic-info">黄道 ${currentDegree}°</div>
-            <div class="current-hou">${houxian[currentInfo.hou]} · ${currentDayChar}</div>
-            <div class="current-phenomenon">${currentHouText}</div>
-            <div class="hub-divider"></div>
-            <div class="date-info">${dateStr}</div>
-        `;
-    } else if (hubSize >= 200 && !minimal) {
-        contentHtml = `
-            ${sunOrb}
-            <div class="title">二十四节气</div>
-            <div class="hub-divider"></div>
-            <div class="current-term">${currentTermData.name}</div>
-            <div class="ecliptic-info">黄道 ${currentDegree}°</div>
-            <div class="current-hou">${houxian[currentInfo.hou]} · ${currentDayChar}</div>
-            <div class="date-info">${dateStr}</div>
-        `;
-    } else if (hubSize >= 145) {
-        // 极小屏：只保留节气名与黄道度数
-        contentHtml = `
-            ${sunOrb}
-            <div class="current-term">${currentTermData.name}</div>
-            <div class="ecliptic-info">黄道 ${currentDegree}°</div>
-        `;
-    } else {
-        contentHtml = `
-            ${sunOrb}
-            <div class="current-term">${currentTermData.name}</div>
-        `;
-    }
-    
-    hub.innerHTML = contentHtml;
-    container.appendChild(hub);
 }
 
 // 按容器短边判断尺寸档位
@@ -765,225 +385,7 @@ function getNodeSize(layoutType) {
     return getLayoutMetrics().nodeSize;
 }
 
-// 获取黄道参数（始终为正圆）
-function getEllipseParams(layoutType, centerX, centerY) {
-    const m = getLayoutMetrics();
-    return { radiusX: m.radiusX, radiusY: m.radiusY };
-}
-
-// 获取节点位置（始终沿正圆等分排布，节点内切于黄道内侧）
-function getNodePosition(index, total, layoutType, centerX, centerY, ellipseParams) {
-    const m = getLayoutMetrics();
-    const radius = m.nodeRadiusX;
-    
-    // 从顶部开始顺时针等分
-    const angle = (index * 360 / total - 90) * (Math.PI / 180);
-    
-    return {
-        x: centerX + radius * Math.cos(angle),
-        y: centerY + radius * Math.sin(angle)
-    };
-}
-
 // 动画循环
-let animationFrameId = null;
-let globalCurrentInfo = null;
-let globalLayoutType = null;
-let globalEllipseParams = null;
-
-function startAnimationLoop() {
-    if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-    }
-    
-    function animate() {
-        if (globalCurrentInfo) {
-            const containerSize = getContainerSize();
-            const centerX = containerSize.width / 2;
-            const centerY = containerSize.height / 2;
-            const canvas = document.getElementById('connection-canvas');
-            canvas.width = containerSize.width;
-            canvas.height = containerSize.height;
-            
-            globalLayoutType = getLayoutType();
-            globalEllipseParams = getEllipseParams(globalLayoutType, centerX, centerY);
-            
-            drawSmartConnections(centerX, centerY, globalLayoutType, globalEllipseParams, globalCurrentInfo);
-        }
-        animationFrameId = requestAnimationFrame(animate);
-    }
-    animate();
-}
-
-// 渲染节气节点
-function renderNodes(currentInfo) {
-    globalCurrentInfo = currentInfo;
-    
-    const container = document.getElementById('app-container');
-    const containerSize = getContainerSize();
-    const centerX = containerSize.width / 2;
-    const centerY = containerSize.height / 2;
-    
-    // 获取智能布局配置
-    const layoutType = getLayoutType();
-    const nodeSize = getNodeSize(layoutType);
-    const ellipseParams = getEllipseParams(layoutType, centerX, centerY);
-    
-    // 候的进度字符映射
-    const z_dic = { 1:"一", 2:"丁", 3:"上", 4:"止", 5:"正" };
-    const houxian = ["初候", "二候", "三候"];
-    
-    // 绘制连接线（根据布局类型调整）
-    drawSmartConnections(centerX, centerY, layoutType, ellipseParams, currentInfo);
-    
-    solarTermsData.forEach((term, index) => {
-        const pos = getNodePosition(index, 24, layoutType, centerX, centerY, ellipseParams);
-        const x = pos.x - nodeSize / 2;
-        const y = pos.y - nodeSize / 2;
-        
-        const node = document.createElement('div');
-        node.className = 'node';
-        node.dataset.index = index;
-        
-        // 添加节气状态类
-        const status = currentInfo.termsStatus[index];
-        if (status === 'current') {
-            node.classList.add('current-term');
-        } else if (status === 'past') {
-            node.classList.add('past-term');
-        } else if (status === 'future') {
-            node.classList.add('future-term');
-        }
-        
-        // 动态设置节点尺寸
-        node.style.width = `${nodeSize}px`;
-        node.style.height = `${nodeSize}px`;
-        node.style.setProperty('--n', `${nodeSize}px`);
-        node.style.left = `${x}px`;
-        node.style.top = `${y}px`;
-        node.style.animationDelay = `${index * 0.05}s`;
-        
-        // 按可用空间分级精简：极小屏只保留节气名，小屏隐藏物候与候内文字
-        if (nodeSize < 78) {
-            node.classList.add('node-minimal');
-        } else if (nodeSize < 100) {
-            node.classList.add('node-sm');
-        }
-        
-        // 设置 z-index：当前节气节点在最前面，其他节点按索引顺序覆盖
-        if (status === 'current') {
-            node.style.zIndex = 100; // 当前节气在最前面
-        } else {
-            // 其他节点按索引设置 z-index，实现鳞甲性覆盖效果
-            node.style.zIndex = 10 + index;
-        }
-        
-        // 构建候指示器 - 所有节点都显示
-        let houIndicatorHtml = '';
-        
-        if (status === 'past') {
-            // 已过去的节气，显示全部三候为完成
-            houIndicatorHtml = `
-                <div class="hou-indicator">
-                    <div class="hou-dot past">正</div>
-                    <div class="hou-dot past">正</div>
-                    <div class="hou-dot past">正</div>
-                </div>
-            `;
-        } else if (status === 'current') {
-            // 当前节气，显示候进度
-            let houDotsHtml = '';
-            for (let h = 0; h < 3; h++) {
-                let dotClass = '';
-                let dotText = '';
-                
-                if (h < currentInfo.hou) {
-                    // 已过的候
-                    dotClass = 'past';
-                    dotText = '正';
-                } else if (h === currentInfo.hou) {
-                    // 当前候，显示天数进度
-                    dotClass = 'active';
-                    dotText = z_dic[currentInfo.daysInHou + 1];
-                } else {
-                    // 未来的候
-                    dotText = '〇';
-                }
-                
-                houDotsHtml += `<div class="hou-dot ${dotClass}">${dotText}</div>`;
-            }
-            
-            houIndicatorHtml = `
-                <div class="hou-indicator">
-                    ${houDotsHtml}
-                </div>
-            `;
-        } else {
-            // 未来的节气，显示空白候
-            houIndicatorHtml = `
-                <div class="hou-indicator">
-                    <div class="hou-dot">〇</div>
-                    <div class="hou-dot">〇</div>
-                    <div class="hou-dot">〇</div>
-                </div>
-            `;
-        }
-        
-        node.innerHTML = `
-            <div class="term-name">${term.name}</div>
-            <div class="term-phenomenon">${term.phenomenon}</div>
-            ${houIndicatorHtml}
-        `;
-        
-        // 添加悬浮事件（桌面设备）
-        node.addEventListener('mouseenter', (e) => {
-            // 悬停时提高 z-index，但不超过当前节气的 z-index
-            if (status !== 'current') {
-                node.style.zIndex = 80; // 悬停时提高，但低于当前节气的 100
-            }
-            showTooltip(term, index, currentInfo, e);
-        });
-        
-        node.addEventListener('mousemove', (e) => {
-            moveTooltip(e);
-        });
-        
-        node.addEventListener('mouseleave', () => {
-            // 离开时恢复原来的 z-index
-            if (status !== 'current') {
-                node.style.zIndex = 10 + index;
-            }
-            hideTooltip();
-        });
-        
-        // 添加触摸事件（移动设备）
-        node.addEventListener('touchstart', (e) => {
-            e.preventDefault();
-            const touch = e.touches[0];
-            const touchEvent = {
-                clientX: touch.clientX,
-                clientY: touch.clientY
-            };
-            showTooltip(term, index, currentInfo, touchEvent);
-        });
-        
-        node.addEventListener('touchmove', (e) => {
-            const touch = e.touches[0];
-            const touchEvent = {
-                clientX: touch.clientX,
-                clientY: touch.clientY
-            };
-            moveTooltip(touchEvent);
-        });
-        
-        node.addEventListener('touchend', () => {
-            // 延迟隐藏，让用户有时间看到提示
-            setTimeout(hideTooltip, 2000);
-        });
-        
-        container.appendChild(node);
-    });
-}
 
 // 显示悬浮提示
 function showTooltip(term, index, currentInfo, event) {
@@ -1109,50 +511,6 @@ function hideTooltip() {
     }
 }
 
-// 初始化应用
-function init() {
-    setContainerSquareWithRetry();
-    const currentInfo = getCurrentJieqiAndHou();
-    // 依据当前节气切换四季配色
-    applySeasonTheme(currentInfo.termIndex);
-    renderCentralHub(currentInfo);
-    renderNodes(currentInfo);
-    
-    // 通知父窗口尺寸
-    setTimeout(notifyParentIframeSize, 100);
-}
-
-// 页面加载完成后执行
-document.addEventListener('DOMContentLoaded', () => {
-    init();
-    startAnimationLoop();
-    setupResizeObserver();
-    
-    // 系统深浅色切换时刷新画布配色
-    if (window.matchMedia) {
-        const mq = window.matchMedia('(prefers-color-scheme: dark)');
-        const onSchemeChange = () => readThemeColors();
-        if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
-        else if (mq.addListener) mq.addListener(onSchemeChange);
-    }
-    
-    // 添加额外的延迟检查，确保 iframe 完全加载
-    setTimeout(() => {
-        const container = document.getElementById('app-container');
-        if (container && container.offsetWidth === 320) {
-            setContainerSquareWithRetry();
-            // 重新渲染
-            const currentInfo = getCurrentJieqiAndHou();
-            container.innerHTML = '';
-            const canvas = document.createElement('canvas');
-            canvas.id = 'connection-canvas';
-            container.appendChild(canvas);
-            renderCentralHub(currentInfo);
-            renderNodes(currentInfo);
-        }
-    }, 500);
-});
-
 // 防抖函数
 function debounce(func, wait = 250) {
     let timeout;
@@ -1166,28 +524,9 @@ function debounce(func, wait = 250) {
     };
 }
 
-// 窗口大小改变时重新渲染（带防抖）
+// 窗口大小改变时同步 3D 场景尺寸（带防抖）
 function handleResize() {
-    setContainerSquare();
-    const container = document.getElementById('app-container');
-    const canvas = document.getElementById('connection-canvas');
-    const tooltip = document.getElementById('term-tooltip');
-    if (tooltip) tooltip.remove();
-    container.innerHTML = '';
-    container.appendChild(canvas);
-    const currentInfo = getCurrentJieqiAndHou();
-    applySeasonTheme(currentInfo.termIndex);
-    renderCentralHub(currentInfo);
-    renderNodes(currentInfo);
-    
-    // 更新全局参数
-    const containerSize = getContainerSize();
-    const centerX = containerSize.width / 2;
-    const centerY = containerSize.height / 2;
-    globalLayoutType = getLayoutType();
-    globalEllipseParams = getEllipseParams(globalLayoutType, centerX, centerY);
-    
-    // 通知父窗口尺寸变化
+    if (typeof window.jieqi3dResize === 'function') window.jieqi3dResize();
     notifyParentIframeSize();
 }
 

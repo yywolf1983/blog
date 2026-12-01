@@ -1,5 +1,5 @@
-btop
-alacritty 终端
+btop  
+alacritty 终端  
 flameshot 截图
 timeshift 快照
 git
@@ -7,20 +7,25 @@ Aria2 + AriaNg
 firefox
 foliate  阅读
 syncting
-deskflow 多机
+deskflow 多机鼠标
 conky
 fcitx5
 freerdp
+Remmina    远程
 zsh
 gpg
 pass
-nvim
+nvim    放弃
 kalker
+audacious  音乐播放
 
 quien  dig 简化版本
 serie  git log工具
 https://github.com/Veirt/weathr  有趣的天气软件
 pwndbg  另一种gdb
+chafa 一个命令行看图工具
+
+drawio  矢量绘图
 
 NTrace-core  網絡嗅探
 
@@ -35,10 +40,7 @@ libreoffice
 cargo install tokei
 
 
-# kalaer
+numbat  数学计算
 
-sudo wget -qO /usr/local/bin/kalker https://github.com/PaddiM8/kalker/releases/latest/download/kalker-linux
-sudo chmod +x /usr/local/bin/kalker
-
-alias kalker='kalker -i ~/.config/kalker/constants.kalker'
+sudo apt install fonts-wqy-microhei fonts-noto-cjk
 
