@@ -1,6 +1,6 @@
 # 站点文件树配置
 # 由 generate_readme.py 自动生成，请勿手动编辑
-generated_at: "2026-09-08 11:30:34"
+generated_at: "2026-12-01 21:13:40"
 root_title: "blog"
 config_file: "filetree.yaml"
 ignore:
@@ -42,8 +42,12 @@ dirs:
       - "jieqi.html"
       - "jieqi2.html"
       - "jieqi2.js"
+      - "jieqi3d.js"
       - "juece.html"
       - "nones.xcf"
+      - "xianhe1.jpg"
+      - "xianhe2.png"
+      - "头像.jpg"
       - "鹤隐.jpg"
   "assets/css":
     dirs: []
@@ -51,6 +55,7 @@ dirs:
       - "index.css"
       - "jieqi.css"
       - "jieqi2.css"
+      - "jieqi3d.css"
       - "md.css"
       - "theme.css"
       - "viewer-md.css"
@@ -66,6 +71,7 @@ dirs:
       - "marked"
       - "mathjax"
       - "tailwindcss"
+      - "three"
     files: []
   "assets/vendor/font-awesome":
     dirs:
@@ -123,6 +129,12 @@ dirs:
     dirs: []
     files:
       - "tailwind.min.js"
+  "assets/vendor/three":
+    dirs: []
+    files:
+      - "CSS2DRenderer.js"
+      - "OrbitControls.js"
+      - "three.min.js"
   "assets/棋盘img":
     dirs: []
     files:
@@ -158,6 +170,7 @@ dirs:
     files:
       - "Kogo's Joseki Dictionary.sgf"
       - "Kogo's Joseki Dictionary_back.sgf"
+      - "game20260809和棋.sgf"
       - "go.md"
       - "kevsgo-2.sgf"
       - "t.py"
@@ -167,6 +180,7 @@ dirs:
       - "柯洁对战alphaGO.sgf"
       - "棋魂终局_林海峰_VS_依田紀基.sgf"
       - "遇仙图2025-12-5.sgf"
+      - "遇仙图2026-10-20.sgf"
       - "马晓春神之一手.sgf"
   "culture/go/go/ai":
     dirs: []
@@ -765,6 +779,7 @@ dirs:
       - "7火烧连营.pgn"
       - "8炮打两狼关.pgn"
       - "ai对战.pgn"
+      - "对局_和棋.pgn"
       - "象棋.pgn"
       - "象棋20251208.pgn"
   "culture/medicine":
@@ -967,10 +982,8 @@ dirs:
       - "道德经.md"
       - "道情.mp3"
       - "道情铃声.mp3"
-      - "遗嘱.md"
       - "重阳立教十五论.md"
       - "阴符经.md"
-      - "阴符经.txt"
       - "鬼谷子.md"
       - "黄帝内经素问.md"
       - "黄庭经.md"
@@ -1043,6 +1056,9 @@ dirs:
       - "清秋集.md"
       - "琵琶行.txt"
       - "生存与野望.md"
+      - "象棋摊.md"
+      - "道场.md"
+      - "遗嘱.md"
       - "长恨歌.txt"
       - "阴符白话解.txt"
   "other":
