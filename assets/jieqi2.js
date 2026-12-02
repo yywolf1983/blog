@@ -271,6 +271,9 @@ function setContainerSquare() {
 
 // 通知父窗口设置正确的 iframe 高度
 function notifyParentIframeSize() {
+    // 直接打开页面时 body 应保持 100% 高度铺满视口；
+    // 旧版无条件把 body 锁成「容器 + 20px」，在更高的窗口底部会露出一条异色带。
+    if (window.self === window.top) return;
     const container = document.getElementById('app-container');
     if (!container) return;
 

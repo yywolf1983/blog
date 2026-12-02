@@ -31,10 +31,13 @@
         currentInfo: null,
         lastAccent: '',
         lastSoft: '',
+        glowBase: 0.8,
         raf: 0
     };
 
-    const RADIUS = 4.0;
+    const RADIUS = 4.5;          // 黄道环半径（整体放大，给 24 个节点留出间距）
+    const DIAL_R = 2.05;         // 日晷盘半径：与黄道环保持 0.46 : 1 的固定尺度比
+    const NODE_WORLD_D = 1.15;   // 节气节点的世界直径上限（屏幕尺寸另由相邻间距收口）
 
     // 四季固定色（柔化，与主题保持一致）
     const SEASON_COLORS = [0x6dab8b, 0xd17a5a, 0xc9a160, 0x6d8cb3];
@@ -146,15 +149,15 @@
         for (let s = 0; s < 4; s++) {
             const from = -Math.PI / 2 + s * Math.PI / 2 + 0.008;
             const to = -Math.PI / 2 + (s + 1) * Math.PI / 2 - 0.008;
-            const arc = makeArcMesh(from, to, 0.038, SEASON_COLORS[s], 0.82);
+            const arc = makeArcMesh(from, to, 0.026, SEASON_COLORS[s], 0.86);
             S.scene.add(arc);
             S.seasonArcs.push(arc);
         }
 
-        // 主题色柔光外环
+        // 主题色柔光外环：收成细线，让放大的节气节点成为视觉主体
         S.ringGlow = new THREE.Mesh(
-            new THREE.TorusGeometry(RADIUS, 0.11, 8, 192),
-            new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.055, depthWrite: false })
+            new THREE.TorusGeometry(RADIUS, 0.045, 8, 192),
+            new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.075, depthWrite: false })
         );
         S.ringGlow.rotation.x = -Math.PI / 2;
         S.scene.add(S.ringGlow);
@@ -167,7 +170,7 @@
         }
         S.equatorRing = new THREE.Line(
             new THREE.BufferGeometry().setFromPoints(eqPts),
-            new THREE.LineDashedMaterial({ color: accent, transparent: true, opacity: 0.42, dashSize: 0.12, gapSize: 0.08, depthWrite: false })
+            new THREE.LineDashedMaterial({ color: accent, transparent: true, opacity: 0.30, dashSize: 0.12, gapSize: 0.08, depthWrite: false })
         );
         S.equatorRing.computeLineDistances();
         S.equatorRing.rotation.x = OBLIQUITY;
@@ -177,7 +180,7 @@
         const pts = [];
         for (let i = 0; i < 24; i++) {
             const a = i / 24 * Math.PI * 2 - Math.PI / 2;
-            const len = i % 6 === 0 ? 0.3 : 0.14;
+            const len = i % 6 === 0 ? 0.26 : 0.12;
             pts.push(new THREE.Vector3(Math.cos(a) * (RADIUS + 0.04), 0, Math.sin(a) * (RADIUS + 0.04)));
             pts.push(new THREE.Vector3(Math.cos(a) * (RADIUS + len), 0, Math.sin(a) * (RADIUS + len)));
         }
@@ -190,7 +193,7 @@
 
     function buildSun() {
         S.sun = new THREE.Mesh(
-            new THREE.SphereGeometry(0.16, 24, 24),
+            new THREE.SphereGeometry(0.14, 24, 24),
             new THREE.MeshBasicMaterial({ color: 0xffd9a0 })
         );
         S.scene.add(S.sun);
@@ -212,17 +215,17 @@
             blending: THREE.AdditiveBlending,
             depthWrite: false
         }));
-        S.sunGlow.scale.set(1.5, 1.5, 1);
+        S.sunGlow.scale.set(1.25, 1.25, 1);
         S.sun.add(S.sunGlow);
 
-        // 日地径向线：从日晷盘外侧指向太阳，强调当前黄经位置，
-        // 起点不落在盘心，避免细线斜穿盘面干扰十二时辰读数
+        // 日地径向线：从日晷盘外侧指向太阳。太阳置于黄道带内缘（半径 0.90R），
+        // 避免被外圈的节气节点完全遮住；起点不落在盘心，避免细线斜穿盘面干扰读数
         S.sunRay = new THREE.Line(
             new THREE.BufferGeometry().setFromPoints([
-                new THREE.Vector3(1.75, 0, 0),
-                new THREE.Vector3(RADIUS, 0, 0)
+                new THREE.Vector3(DIAL_R + 0.35, 0.06, 0),
+                new THREE.Vector3(RADIUS * 0.90, 0.06, 0)
             ]),
-            new THREE.LineBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.32, depthWrite: false })
+            new THREE.LineBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.18, depthWrite: false })
         );
         S.scene.add(S.sunRay);
     }
@@ -233,17 +236,17 @@
         console.log('[jieqi3d] buildSundial start');
 
         // ===== 参数 =====
-        const Y_LIFT = 0.30;     // 整体抬升（远离黄道环 y=0）；略下沉以拉开与上方节气节点的屏幕间隙
-        const DISC_R = 1.50;     // 盘半径（适度放大，日晷更醒目且不压住节气节点）
-        const DISC_T = 0.08;     // 盘厚度
-        const TILT  = 0.95;      // 盘面倾角 ≈54°，俯视下呈椭圆且保留立体感
-        const B_R   = 0.13;      // 基座半径
-        const B_H   = 0.06;      // 基座高
+        const Y_LIFT = 0.28;     // 整体抬升（远离黄道环 y=0）
+        const DISC_R = DIAL_R;   // 盘半径：与黄道环保持 0.47 : 1 的固定尺度比
+        const DISC_T = 0.09;     // 盘厚度
+        const TILT  = 0.95;      // 盘面倾角 ≈54°，正对相机且保留立体感
+        const B_R   = 0.14;      // 基座半径
+        const B_H   = 0.07;      // 基座高
         // 晷针 = 相对日晷盘面垂直的立柱（沿 flatGroup 局部 +Y，即盘面法线），随盘面整体倾斜；
         // 姿态恒定、不倒、不旋转。晷影 = 立柱投到盘面上的影子：同款圆柱、同粗，从柱脚沿当前时辰方向延伸
-        const PILLAR_H = 0.80;      // 立柱高（明显立起，不倒塌）
-        const SHADOW_L = 1.05;      // 影长（随盘半径同步放大，保持指向盘缘刻度区）
-        const NEEDLE_R = 0.036;     // 立柱 / 晷影半径
+        const PILLAR_H = 1.02;             // 立柱高
+        const SHADOW_L = DISC_R * 0.70;    // 影长：落在刻度圈内（约 0.70R）
+        const NEEDLE_R = 0.040;            // 立柱 / 晷影半径
         const DISC_TOP = DISC_T / 2;
         S.dialGeom = { DISC_R: DISC_R, SHADOW_L: SHADOW_L, DISC_TOP: DISC_TOP, NEEDLE_R: NEEDLE_R };
 
@@ -270,7 +273,7 @@
             new THREE.CircleGeometry(DISC_R * 0.998, 96),
             new THREE.MeshStandardMaterial({
                 map: dialTexture,
-                emissive: 0xffffff, emissiveMap: dialTexture, emissiveIntensity: 0.30,
+                emissive: 0xffffff, emissiveMap: dialTexture, emissiveIntensity: 0.10,
                 roughness: 0.72, metalness: 0.02, side: THREE.DoubleSide
             })
         );
@@ -382,23 +385,30 @@
     // φ 从 -Z 起顺时针递增；时辰角 i=0 为午，每时辰 30°。
     function dialAngleOfShichen(i) { return i * Math.PI / 6; }
 
-    // 刻度到小时即可：一时辰 = 2 小时，扇区 30° / 2 = HOUR_STEP(15°)
+    // ===== 刻度体系：24 格 × 15°，一格 = 1 小时 =====
+    // 格 k 的边界为 k*15° 与 (k+1)*15°，中心为 (k+0.5)*15°。
+    // 午正 12:00 位于 φ=0，时间顺时针递增，故格 k 对应小时 (12+k)%24。
+    // 偶数 k = 时辰正中（12:00 等整点），奇数 k = 时辰交界（11:00、13:00 等）。
     const HOUR_STEP = Math.PI / 12;
+    const HOUR_CELLS = 24;
+    function cellCenter(k) { return (k + 0.5) * HOUR_STEP; }
+    function cellHour(k) { return (12 + k) % 24; }
 
-    // 当前时刻的唯一状态源：时辰、时辰内第几个小时、指针角
+    // 当前时刻的唯一状态源：时辰、当前小时格、晷影角
     function dialState(h) {
-        const si = getShichenIndex(h);                 // 0=子 … 11=亥
-        const ti = (si + 6) % 12;                     // FACE_SHICHEN（午起）下标
-        const startH = si === 0 ? 23 : si * 2 - 1;    // 时辰起始：子 23、丑 1 … 亥 21
+        const si = getShichenIndex(h);                    // 0=子 … 11=亥
+        const ti = (si + 6) % 12;                        // FACE_SHICHEN（午起）下标
+        const startH = si === 0 ? 23 : si * 2 - 1;       // 时辰起始：子 23、丑 1 … 亥 21
         let mins = ((h - startH + 24) % 24) * 60;
         if (mins >= 120) mins = 0;
-        const hourIdx = Math.min(1, Math.max(0, Math.floor(mins / 60))); // 时辰内第 0 / 1 个小时
-        const phiCenter = dialAngleOfShichen(ti);
-        const hourOffset = -Math.PI / 12 + (hourIdx + 0.5) * HOUR_STEP;   // -7.5° / +7.5°
+        const hourIdx = Math.min(1, Math.max(0, Math.floor(mins / 60))); // 时辰内第 0 / 1 小时
+        // 时辰 ti 覆盖格 (2ti-1) 与 (2ti)；前半为 hourIdx=0
+        const cell = ((ti * 2 - 1 + hourIdx) % HOUR_CELLS + HOUR_CELLS) % HOUR_CELLS;
         return {
             si: si, ti: ti, hourIdx: hourIdx, mins: mins, startH: startH,
-            phiCenter: phiCenter, hourOffset: hourOffset,
-            pointerPhi: phiCenter + hourOffset
+            cell: cell,
+            phiCenter: dialAngleOfShichen(ti),
+            pointerPhi: cellCenter(cell)
         };
     }
 
@@ -420,6 +430,10 @@
         const ca = faceCanvasAngle;
         const pt = (phi, r) => [cx + Math.cos(ca(phi)) * r, cy + Math.sin(ca(phi)) * r];
         const half = Math.PI / 12;      // 时辰扇区半宽 15°
+        const pie = (phi0, phi1, r) => {
+            ctx.beginPath(); ctx.moveTo(cx, cy);
+            ctx.arc(cx, cy, r, ca(phi0), ca(phi1)); ctx.closePath();
+        };
 
         ctx.clearRect(0, 0, SIZE, SIZE);
         ctx.save();
@@ -433,70 +447,83 @@
         ctx.fillStyle = bg; ctx.fillRect(0, 0, SIZE, SIZE);
 
         const hl = ctx.createRadialGradient(cx - 80, cy - 130, 5, cx, cy, R * 0.9);
-        hl.addColorStop(0, 'rgba(255,255,255,0.26)');
+        hl.addColorStop(0, 'rgba(255,255,255,0.13)');
         hl.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = hl; ctx.fillRect(0, 0, SIZE, SIZE);
 
+        // ===== 24 个小时格：交替底色，一格 = 1 小时 = 15° =====
+        for (let k = 0; k < HOUR_CELLS; k++) {
+            ctx.fillStyle = (k % 2 === 0)
+                ? 'rgba(146,108,60,0.032)'
+                : 'rgba(255,255,255,0.045)';
+            pie(k * HOUR_STEP, (k + 1) * HOUR_STEP, R * 0.965);
+            ctx.fill();
+        }
+
         // ===== 当前时辰：整块 30° 区域阴影 =====
-        const sa0 = ca(st.phiCenter - half), sa1 = ca(st.phiCenter + half);
-        const sector = ctx.createRadialGradient(cx, cy, R * 0.03, cx, cy, R * 0.98);
-        sector.addColorStop(0, 'rgba(150,96,52,0.05)');
-        sector.addColorStop(0.55, 'rgba(150,96,52,0.17)');
-        sector.addColorStop(1, 'rgba(112,60,28,0.36)');
+        const sector = ctx.createRadialGradient(cx, cy, R * 0.03, cx, cy, R * 0.965);
+        sector.addColorStop(0, 'rgba(150,96,52,0.04)');
+        sector.addColorStop(0.55, 'rgba(150,96,52,0.15)');
+        sector.addColorStop(1, 'rgba(112,60,28,0.30)');
         ctx.fillStyle = sector;
-        ctx.beginPath(); ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, R * 0.98, sa0, sa1); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = 'rgba(122,64,28,0.62)'; ctx.lineWidth = 3;
+        pie(st.phiCenter - half, st.phiCenter + half, R * 0.965);
+        ctx.fill();
+
+        // ===== 当前小时格：15° 朱砂高亮，两条边界正好压在小时刻度线上 =====
+        const hGrad = ctx.createRadialGradient(cx, cy, R * 0.08, cx, cy, R * 0.965);
+        hGrad.addColorStop(0, 'rgba(178,78,42,0.05)');
+        hGrad.addColorStop(1, 'rgba(178,78,42,0.30)');
+        ctx.fillStyle = hGrad;
+        pie(st.cell * HOUR_STEP, (st.cell + 1) * HOUR_STEP, R * 0.965);
+        ctx.fill();
+
+        // 时辰分界朱线
+        ctx.strokeStyle = 'rgba(122,64,28,0.50)'; ctx.lineWidth = 3;
         [st.phiCenter - half, st.phiCenter + half].forEach((phi) => {
-            const [x, y] = pt(phi, R * 0.98);
+            const [x, y] = pt(phi, R * 0.965);
             ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
         });
 
-        // 当前小时格：30° 时辰阴影内再细分出 15° 的当前小时扇区（刻度到小时）
-        const hs0 = ca(st.pointerPhi - HOUR_STEP / 2);
-        const hs1 = ca(st.pointerPhi + HOUR_STEP / 2);
-        const hGrad = ctx.createRadialGradient(cx, cy, R * 0.08, cx, cy, R * 0.98);
-        hGrad.addColorStop(0, 'rgba(178,78,42,0.04)');
-        hGrad.addColorStop(1, 'rgba(178,78,42,0.28)');
-        ctx.fillStyle = hGrad;
-        ctx.beginPath(); ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, R * 0.98, hs0, hs1); ctx.closePath(); ctx.fill();
-
         // 同心刻痕
-        ctx.strokeStyle = 'rgba(140,105,60,0.20)'; ctx.lineWidth = 1.5;
-        [0.30, 0.52, 0.78, 0.94].forEach((k) => {
+        ctx.strokeStyle = 'rgba(140,105,60,0.18)'; ctx.lineWidth = 1.5;
+        [0.28, 0.44, 0.70, 0.86].forEach((k) => {
             ctx.beginPath(); ctx.arc(cx, cy, R * k, 0, Math.PI * 2); ctx.stroke();
         });
 
-        // ===== 刻度到小时：12 时辰分区淡线 + 24 条小时刻度（每 15°/小时）=====
-        // 不再细分到「刻」(15 分钟)，盘面最小刻度单位就是 1 小时。
-        for (let i = 0; i < 12; i++) {
-            const phi = dialAngleOfShichen(i) - half;
-            const [x1, y1] = pt(phi, R * 0.12);
-            const [x2, y2] = pt(phi, R * 0.94);
-            ctx.strokeStyle = 'rgba(140,105,60,0.13)'; ctx.lineWidth = 1.6;
+        // ===== 24 条小时刻度：全部落在格边界 k*15°，不再偏移 7.5° =====
+        // 偶数 k = 时辰正中（12:00 等整点）；k%6==0 为子午卯酉四正，刻度最长；
+        // 奇数 k = 时辰交界（11:00 / 13:00 等），刻度最短。
+        for (let k = 0; k < HOUR_CELLS; k++) {
+            const phi = k * HOUR_STEP;
+            const isCardinal = (k % 6 === 0);
+            const isCenter = (k % 2 === 0);
+            const isCurEdge = (k === st.cell || k === (st.cell + 1) % HOUR_CELLS);
+            const r1 = isCardinal ? R * 0.42 : isCenter ? R * 0.52 : R * 0.60;
+            const [x1, y1] = pt(phi, r1);
+            const [x2, y2] = pt(phi, R * 0.72);
+            ctx.strokeStyle = isCurEdge ? '#a83c1e'
+                : isCardinal ? 'rgba(92,62,30,0.70)'
+                : isCenter ? 'rgba(92,62,30,0.48)' : 'rgba(92,62,30,0.30)';
+            ctx.lineWidth = isCurEdge ? 6 : isCardinal ? 4 : isCenter ? 2.8 : 2;
             ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
         }
-        for (let k = 0; k < 24; k++) {
-            const phi = -Math.PI / 24 + k * HOUR_STEP;
-            const isCur = (k === st.ti * 2 + st.hourIdx);
-            const main = (k % 6 === 0);              // 子午卯酉四正位加长
-            const r1 = isCur ? R * 0.54 : main ? R * 0.56 : R * 0.64;
-            const [x1, y1] = pt(phi, r1);
-            const [x2, y2] = pt(phi, R * 0.82);
-            ctx.strokeStyle = isCur ? '#a83c1e' : main ? 'rgba(92,62,30,0.62)' : 'rgba(92,62,30,0.42)';
-            ctx.lineWidth = isCur ? 7 : main ? 3.4 : 2.2;
-            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-            if (isCur) {
-                const [dx, dy] = pt(phi, R * 0.84);
-                ctx.fillStyle = '#a83c1e';
-                ctx.beginPath(); ctx.arc(dx, dy, 7, 0, Math.PI * 2); ctx.fill();
-            }
+
+        // ===== 每格中心标小时数 00–23：一格一小时，读数不再靠猜 =====
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let k = 0; k < HOUR_CELLS; k++) {
+            const [x, y] = pt(cellCenter(k), R * 0.925);
+            const isCur = (k === st.cell);
+            const label = String(cellHour(k)).padStart(2, '0');
+            ctx.font = `${isCur ? 700 : 600} ${isCur ? 58 : 50}px "STKaiti", "KaiTi", "SimSun", serif`;
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = 'rgba(255,250,235,0.55)';
+            ctx.strokeText(label, x, y);
+            ctx.fillStyle = isCur ? '#a83c1e' : 'rgba(74,46,22,0.88)';
+            ctx.fillText(label, x, y);
         }
 
         // 十二时辰字：画进纹理 = 紧贴盘面；浓墨 + 浅描边保证与底色差异
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        const rText = R * 0.86;
+        const rText = R * 0.775;
         FACE_SHICHEN.forEach((char, i) => {
             const [x, y] = pt(dialAngleOfShichen(i), rText);
             const isCur = i === st.ti;
@@ -510,7 +537,7 @@
                 ctx.beginPath(); ctx.arc(x, y, R * 0.088, 0, Math.PI * 2); ctx.stroke();
             }
             // 当前时辰用常规字重、朱砂色；其余时辰保持浓墨加粗
-            ctx.font = `${isCur ? 400 : 700} ${isCur ? 96 : 90}px "STKaiti", "KaiTi", "SimSun", serif`;
+            ctx.font = `${isCur ? 400 : 700} ${isCur ? 92 : 86}px "STKaiti", "KaiTi", "SimSun", serif`;
             ctx.lineWidth = 9;
             ctx.strokeStyle = 'rgba(255,250,235,0.96)';
             ctx.strokeText(char, x, y);
@@ -631,7 +658,7 @@
             // 节气节点抬到黄道带（已下沉到 y=-0.22）之上，形成明确的上/下层级
             obj.position.set(Math.cos(a) * RADIUS, 0.16, Math.sin(a) * RADIUS);
             S.scene.add(obj);
-            S.labels.push({ obj: obj, wrap: wrap, node: node, index: index });
+            S.labels.push({ obj: obj, wrap: wrap, node: node, index: index, baseSize: nodeSize });
 
             // tooltip（复用原逻辑）
             node.addEventListener('mouseenter', (e) => {
@@ -683,52 +710,83 @@
         }
     }
 
+    // 亮色背景下加性光晕容易糊成一块白斑，按系统主题调整基准强度
+    function readGlowBase() {
+        const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        S.glowBase = dark ? 0.82 : 0.42;
+    }
+
     function updateSun() {
         const progress = getOrbitProgress(S.currentInfo);
         const a = progress * Math.PI * 2 - Math.PI / 2;
-        S.sun.position.set(Math.cos(a) * RADIUS, 0.05, Math.sin(a) * RADIUS);
-        S.sunGlow.material.opacity = 0.8 + 0.2 * Math.sin(performance.now() * 0.003);
+        S.sun.position.set(Math.cos(a) * RADIUS * 0.90, 0.06, Math.sin(a) * RADIUS * 0.90);
+        S.sunGlow.material.opacity = S.glowBase + 0.15 * Math.sin(performance.now() * 0.003);
 
         // 径向线起终点跟随太阳方向，起点始终在日晷盘外
         const rayPos = S.sunRay.geometry.attributes.position;
         const ux = Math.cos(a), uz = Math.sin(a);
-        rayPos.setXYZ(0, ux * 1.75, 0, uz * 1.75);
+        rayPos.setXYZ(0, ux * (DIAL_R + 0.35), 0.06, uz * (DIAL_R + 0.35));
         rayPos.setXYZ(1, S.sun.position.x, S.sun.position.y, S.sun.position.z);
         rayPos.needsUpdate = true;
     }
 
     const _worldPos = new THREE.Vector3();
-    function updateLabels() {
-        S.labels.forEach((item) => {
-            item.obj.getWorldPosition(_worldPos);
-            const dist = S.camera.position.distanceTo(_worldPos);
-            // 初始相机距离由 12.1 增至 13.9，此处同步平移基准，保持节点屏幕尺寸不变
-            const t = THREE.MathUtils.clamp(1 - (dist - 8.25) / 8.5, 0, 1);
-            let scale = 0.72 + 0.46 * t;
+    const _projPos = new THREE.Vector3();
+    const _screenPts = [];
 
+    // 节气节点是 CSS2D 平面 DOM，日晷是 3D 实体；两者必须共用同一套屏幕尺度，
+    // 否则旋转/缩放时比例失真、节点互相重叠（旧版用固定像素 + 经验系数所致）。
+    function updateLabels() {
+        const camDist = S.camera.position.distanceTo(S.controls.target);
+        const pxPerWorld = S.height / (2 * camDist * Math.tan(S.camera.fov * Math.PI / 360));
+
+        // 先把 24 个节点投影到屏幕坐标（与 CSS2DRenderer 使用同一套投影）
+        S.labels.forEach((item, i) => {
+            item.obj.getWorldPosition(_worldPos);
+            _projPos.copy(_worldPos).project(S.camera);
+            _screenPts[i] = {
+                x: (_projPos.x * 0.5 + 0.5) * S.width,
+                y: (-_projPos.y * 0.5 + 0.5) * S.height,
+                dist: S.camera.position.distanceTo(_worldPos)
+            };
+        });
+
+        // 逐段计算相邻节点的屏幕间距：透视下环被压扁，远端密、近端疏
+        const n = S.labels.length;
+        const gaps = [];
+        for (let i = 0; i < n; i++) {
+            const a = _screenPts[i], b = _screenPts[(i + 1) % n];
+            gaps[i] = Math.hypot(a.x - b.x, a.y - b.y);
+        }
+        let minGap = Math.min.apply(null, gaps);
+        if (!isFinite(minGap) || minGap < 1) minGap = NODE_WORLD_D * pxPerWorld * 1.3;
+
+        // 基准直径放宽到最密间距的 1.28 倍；每个节点再由自己的局部间距收口，
+        // 于是稀疏处（左右两端、近端）的节气明显更大，密集处仍严格不重叠。
+        const targetD = Math.min(NODE_WORLD_D * pxPerWorld, minGap * 1.28);
+        S.nodeDiameter = S.nodeDiameter
+            ? S.nodeDiameter + (targetD - S.nodeDiameter) * 0.14
+            : targetD;
+        const baseD = S.nodeDiameter;
+        const pulse = 1 + 0.025 * Math.sin(performance.now() * 0.002);
+
+        S.labels.forEach((item, i) => {
             const isCurrent = item.node.classList.contains('current-term');
             const isPast = item.node.classList.contains('past-term');
-            // 状态基准亮度：过去=暖灰暗淡、未来=冷蓝透亮、当前=最亮
-            let opacity;
-            // 所有节点文字都要清晰、与背景有差异：状态差异改由底色/字色区分，不再压低透明度
-            if (isPast) opacity = 0.90 + 0.10 * t;
-            else if (isCurrent) opacity = Math.max(0.94 + 0.06 * t, 0.99);
-            else opacity = 0.94 + 0.06 * t; // 未来
+            const p = _screenPts[i];
+            // 轻微透视差异：近端略大、远端略小（±10%），消除 2D 贴片感
+            const persp = THREE.MathUtils.clamp(camDist / p.dist, 0.9, 1.1);
+            const stateK = isCurrent ? 1.16 * pulse : isPast ? 0.96 : 1.0;
+            // 与左右邻居中较近的一侧，决定本节点能占的最大直径
+            const localGap = Math.min(gaps[i], gaps[(i - 1 + n) % n]);
+            const cap = localGap * (isCurrent ? 1.08 : 0.96);
+            const d = Math.min(baseD * stateK * persp, cap, minGap * 1.45);
 
-            // 三态都带纵深：当前放大呼吸、未来略凸起、已过略沉，避免过去/未来扁平一片
-            if (isCurrent) {
-                scale *= 1.55 + 0.2 * Math.sin(performance.now() * 0.002); // 呼吸效果
-            } else if (isPast) {
-                scale *= 0.97;
-            } else {
-                scale *= 1.06;
-            }
-
-            item.node.style.transform = `scale(${scale})`;
-            item.node.style.opacity = String(opacity);
-            // 当前节气压在最上层，形成视觉焦点
-            const zBase = isCurrent ? 300 : 120 + t * 80;
-            item.wrap.style.zIndex = String(Math.round(zBase));
+            item.node.style.transform = `scale(${(d / item.baseSize).toFixed(3)})`;
+            item.node.style.opacity = isPast ? '0.94' : '1';
+            // 屏幕越靠下（离相机越近）层级越高，当前节气恒在最上层
+            const depth = THREE.MathUtils.clamp(p.y / S.height, 0, 1);
+            item.wrap.style.zIndex = isCurrent ? '300' : String(Math.round(100 + depth * 100));
         });
     }
 
@@ -799,6 +857,7 @@
 
         S.currentInfo = getCurrentJieqiAndHou();
         applySeasonTheme(S.currentInfo.termIndex);
+        readGlowBase();
 
         buildScene();
         console.log('[jieqi3d] buildScene OK');
@@ -830,7 +889,7 @@
         // 系统深浅色切换
         if (window.matchMedia) {
             const mq = window.matchMedia('(prefers-color-scheme: dark)');
-            const onChange = () => { readThemeColors(); syncTheme(); };
+            const onChange = () => { readThemeColors(); readGlowBase(); syncTheme(); };
             if (mq.addEventListener) mq.addEventListener('change', onChange);
             else mq.addListener(onChange);
         }
