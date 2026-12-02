@@ -58,8 +58,14 @@
     border: 1px solid rgba(92, 62, 30, 0.32) !important;
 }
 
+/* hover 只加强描边与投影。绝不覆盖 transform：节点尺寸由 JS 每帧按投影写入 scale，
+   若在此设 transform（含 !important）会导致鼠标移入时节点突然跳回原始大小。 */
 .jieqi3d-label .node:hover {
-    transform: none !important;
+    border-color: var(--accent) !important;
+    box-shadow:
+        0 24px 42px -8px rgba(92, 62, 30, 0.55),
+        0 0 0 3px var(--accent-wash),
+        inset 0 2px 3px rgba(255, 255, 255, 0.95) !important;
 }
 
 /* ========== 当前节气：更大更醒目 ========== */
@@ -74,12 +80,13 @@
         0 0 40px var(--accent-wash),
         inset 0 3px 4px rgba(255, 255, 255, 0.98),
         inset 0 -2px 4px rgba(140, 105, 60, 0.15) !important;
-    animation: current-term-float 3s ease-in-out infinite !important;
+    /* 呼吸效果只作用于明度，不碰 transform（transform 由 JS 的投影尺度接管） */
+    animation: current-term-glow 3s ease-in-out infinite !important;
 }
 
-@keyframes current-term-float {
-    0%, 100% { transform: translateY(0) scale(1); }
-    50% { transform: translateY(-5px) scale(1.03); }
+@keyframes current-term-glow {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.07); }
 }
 
 /* 当前节气：节气名更大更醒目 */
@@ -288,13 +295,14 @@
     font-size: clamp(9px, 1.6vmin, 13px);
     letter-spacing: 0.14em;
     color: var(--ink-soft);
-    opacity: 0.62;
+    opacity: 0.85;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
     white-space: nowrap;
     transition: opacity 0.6s ease;
 }
 
 #jieqi3d-hint.faded {
-    opacity: 0.18;
+    opacity: 0.30;
 }
 
 /* 暗色模式下标签阴影略深、文字提亮，保证 3D 纵深下仍可读 */
